@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PROFILE // NODE_13</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --fg: #e8e8e8;       /* 主色 */
+      --fg2: #ff7a1a;      /* 差し色（グリッチ/PASS/スラッシュ） */
+      --dim: #6a6a6a;
+      --faint: #2a2a2e;
+      --bg0: #08080a;
+      --bg1: #131318;
+      --card: rgba(8,8,10,0.72);  /* カードの地色 */
+      --mono: "Courier New", "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+    }
+
+    html, body { background: var(--bg0); }
+
+    body {
+      font-family: var(--mono);
+      color: var(--fg);
+      min-height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px; overflow-x: hidden; position: relative;
+      background: radial-gradient(120% 80% at 70% 0%, var(--bg1), var(--bg0) 60%);
+    }
+
+    /* ===== 背景レイヤー ===== */
+    .bg-plus {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0.55;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cg stroke='%23ffffff' stroke-width='1.4' opacity='0.22'%3E%3Cpath d='M30 18v24M18 30h24'/%3E%3Cpath d='M120 110v20M110 120h20'/%3E%3C/g%3E%3C/svg%3E");
+      background-size: 160px 160px;
+    }
+    .bg-slash {
+      position: fixed; top: 0; right: 0; bottom: 0; width: 45%;
+      z-index: 0; pointer-events: none; opacity: 0.5;
+      background-image: repeating-linear-gradient(-52deg, transparent 0 36px, var(--faint) 36px 37.4px);
+      -webkit-mask-image: linear-gradient(to left, #000, transparent 85%);
+      mask-image: linear-gradient(to left, #000, transparent 85%);
+    }
+    #asciiBg {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      font-family: var(--mono); font-size: 13px; line-height: 1.1;
+      letter-spacing: 2px; color: var(--fg); opacity: 0.04;
+      white-space: pre; overflow: hidden; user-select: none;
+    }
+    .scanlines {
+      position: fixed; inset: 0; z-index: 5; pointer-events: none;
+      background: repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0 2px, rgba(0,0,0,0.16) 2px 3px);
+      mix-blend-mode: multiply; opacity: 0.45;
+      animation: scanMove 8s linear infinite;
+    }
+    @keyframes scanMove { to { background-position: 0 200px; } }
+
+    /* ===== テーマ切り替え ===== */
+    .themes { position: fixed; top: 14px; right: 14px; z-index: 10; display: flex; gap: 8px; }
+    .swatch {
+      width: 24px; height: 24px; border: 1.5px solid var(--dim);
+      background: linear-gradient(135deg, var(--swbg) 0 34%, var(--sw2) 34% 67%, var(--sw) 67%);
+      cursor: pointer; padding: 0; transition: transform .12s steps(2);
+    }
+    .swatch:hover { transform: scale(1.25); }
+    .swatch.active { border-color: var(--fg); box-shadow: 0 0 0 2px var(--bg0), 0 0 0 3px var(--fg); }
+
+    /* ===== カード ===== */
+    .card {
+      position: relative; z-index: 1; width: 92vw; max-width: 1100px;
+      min-height: 88vh; display: flex; flex-direction: column;
+      background: var(--card); backdrop-filter: blur(2px);
+      border: 1.5px solid var(--fg);
+      box-shadow: 0 0 0 4px var(--bg0), 8px 8px 0 var(--dim);
+      animation: bootIn .5s steps(5) forwards;
+    }
+    @keyframes bootIn { from { opacity:0; transform: translateY(14px);} to {opacity:1; transform: translateY(0);} }
+    /* たまに走る軽い横ブレ（1分に1回） */
+    .card.glitching { animation: cardGlitch .26s steps(3) 1; }
+    @keyframes cardGlitch {
+      0% { transform: translate(0,0); }
+      30% { transform: translate(-3px,1px); clip-path: inset(6% 0 42% 0); }
+      60% { transform: translate(3px,-1px); clip-path: inset(48% 0 10% 0); }
+      100% { transform: translate(0,0); clip-path: inset(0 0 0 0); }
+    }
+
+    .bar {
+      display: flex; align-items: center; gap: 8px; border-bottom: 1.5px solid var(--fg);
+      padding: 7px 10px; font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
+    }
+    .slashes { background: repeating-linear-gradient(-60deg, var(--fg2) 0 3px, transparent 3px 6px); width: 42px; height: 13px; display: inline-block; }
+    .bar .id { color: var(--fg); }
+    .bar .right { margin-left: auto; color: var(--dim); }
+
+    .marquee {
+      border-bottom: 1.5px solid var(--fg); background: var(--fg); color: var(--bg0);
+      overflow: hidden; white-space: nowrap; font-size: 11px; font-weight: bold;
+      letter-spacing: 1px; padding: 4px 0; text-transform: uppercase;
+    }
+    .marquee span { display: inline-block; padding-left: 100%; animation: scroll 20s linear infinite; }
+    @keyframes scroll { to { transform: translateX(-100%); } }
+
+    .body { padding: 26px 22px 24px; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+
+    /* ===== タブナビ ===== */
+    .tabs {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      border-bottom: 1.5px solid var(--fg); padding: 7px 10px;
+    }
+    .tabs .brand { color: var(--dim); font-size: 12px; letter-spacing: 2px; text-transform: uppercase; }
+    .tabset { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+    .tabset button {
+      font-family: var(--mono); font-size: 12px; font-weight: bold;
+      letter-spacing: 2px; text-transform: uppercase;
+      background: transparent; color: var(--fg); border: 1.5px solid transparent;
+      padding: 5px 14px; cursor: pointer;
+      transition: background .12s steps(2), color .12s steps(2);
+    }
+    .tabset button:hover { border-color: var(--dim); }
+    .tabset button.active { background: var(--fg2); color: var(--bg0); border-color: var(--fg2); }
+
+    /* ===== 画面（タブの中身） ===== */
+    .screens { flex: 1; display: flex; }
+    .screen { display: none; flex: 1; flex-direction: column; }
+    .screen.active { display: flex; }
+
+    /* ===== 準備中の画面（Work / Original / Order） ===== */
+    .ph { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px 22px; gap: 14px; }
+    .ph-tag { color: var(--fg2); font-size: 12px; letter-spacing: 3px; text-transform: uppercase; }
+    .ph-title { font-size: clamp(30px, 7vw, 52px); font-weight: bold; letter-spacing: 6px; text-transform: uppercase; color: var(--fg); line-height: 1; }
+    .ph-sub { color: var(--fg); font-size: 13px; line-height: 1.8; }
+    .ph-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: min(560px, 100%); margin-top: 8px; }
+    .ph-cell {
+      border: 1.5px solid var(--dim); color: var(--dim);
+      aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center;
+      font-size: 11px; letter-spacing: 2px;
+      background: repeating-linear-gradient(-45deg, transparent 0 8px, var(--faint) 8px 9px);
+    }
+    .ph-note { color: var(--dim); font-size: 11px; letter-spacing: 2px; margin-top: 6px; }
+
+    .avatar {
+      font-size: 9px; line-height: 1; letter-spacing: 1px; text-align: center;
+      white-space: pre; margin: 0 auto 22px; color: var(--fg);
+      text-shadow: 0 0 8px rgba(255,255,255,0.18);
+    }
+
+    .codeline { display: flex; align-items: center; gap: 10px; font-size: 11px; letter-spacing: 2px; color: var(--dim); margin-bottom: 14px; }
+    .codeline .tag { border: 1.5px solid var(--fg); color: var(--fg); padding: 2px 8px; font-weight: bold; }
+    .codeline .line { flex: 1; height: 1.5px; background: var(--dim); }
+
+    /* ===== 名前：バチバチっと激しいグリッチ ===== */
+    .name {
+      font-size: 34px; font-weight: bold; text-transform: uppercase;
+      letter-spacing: 3px; position: relative; line-height: 1.05; color: var(--fg);
+      text-align: center;
+    }
+    .name::before, .name::after {
+      content: attr(data-text); position: absolute; inset: 0; width: 100%;
+      text-align: center; pointer-events: none; opacity: 0;
+    }
+    .name::before { color: var(--fg2); animation: gliTop 2.6s steps(2) infinite; }
+    .name::after  { color: var(--fg2); animation: gliBot 2.6s steps(2) infinite; }
+    /* 上半分のスライスが何度かバチッと飛ぶ */
+    @keyframes gliTop {
+      0%, 6%, 100% { opacity: 0; transform: translateX(0); clip-path: inset(0 0 58% 0); }
+      2%  { opacity: .9; transform: translateX(-6px); clip-path: inset(0 0 60% 0); }
+      4%  { opacity: .9; transform: translateX(5px);  clip-path: inset(8% 0 52% 0); }
+      46% { opacity: 0; }
+      47% { opacity: .9; transform: translateX(-5px); clip-path: inset(0 0 66% 0); }
+      49% { opacity: .9; transform: translateX(4px);  clip-path: inset(4% 0 60% 0); }
+      51% { opacity: 0; }
+    }
+    /* 下半分のスライスが逆方向にバチッと飛ぶ */
+    @keyframes gliBot {
+      0%, 8%, 100% { opacity: 0; transform: translateX(0); clip-path: inset(55% 0 0 0); }
+      3%  { opacity: .9; transform: translateX(6px);  clip-path: inset(58% 0 0 0); }
+      5%  { opacity: .9; transform: translateX(-5px); clip-path: inset(50% 0 6% 0); }
+      70% { opacity: 0; }
+      71% { opacity: .9; transform: translateX(5px);  clip-path: inset(62% 0 0 0); }
+      73% { opacity: .9; transform: translateX(-4px); clip-path: inset(52% 0 4% 0); }
+      75% { opacity: 0; }
+    }
+
+    .title { font-size: 12px; letter-spacing: 3px; text-transform: uppercase; margin-top: 12px; color: var(--fg); text-align: center; }
+    .title::before { content: "// "; color: var(--fg2); }
+
+    .stripes { height: 12px; margin: 20px 0; background: repeating-linear-gradient(to bottom, var(--fg) 0 1.5px, transparent 1.5px 5px); opacity: .7; }
+
+    .bio { font-size: 13px; line-height: 1.9; color: var(--fg); text-align: center; }
+    .bio::before { content: "> "; color: var(--dim); }
+    .bio-sep { text-align: center; color: var(--dim); letter-spacing: 4px; font-size: 12px; margin: 14px 0; }
+    .bio-en { color: var(--dim); font-size: 12px; }
+
+    .log { margin-top: 20px; font-size: 11px; line-height: 1.7; color: var(--dim); letter-spacing: 1px; min-height: 88px; }
+    .log .pass { color: var(--fg2); float: right; }
+    .log .row { clear: both; }
+
+    .socials { margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .social-link {
+      flex: 1; min-width: 160px;
+      display: flex; align-items: center; justify-content: space-between;
+      border: 1.5px solid var(--fg); padding: 12px 16px; color: var(--fg);
+      text-decoration: none; font-size: 13px; font-weight: bold; letter-spacing: 2px;
+      text-transform: uppercase; position: relative; overflow: hidden; transition: color .15s steps(2);
+    }
+    .social-link::before { content: ""; position: absolute; inset: 0; background: var(--fg); transform: translateX(-101%); transition: transform .18s steps(3); z-index: 0; }
+    .social-link:hover { color: var(--bg0); }
+    .social-link:hover::before { transform: translateX(0); }
+    .social-link span { position: relative; z-index: 1; }
+
+    /* BOOTH：ブランドのレッドで塗り（どのテーマでも共通の固定色） */
+    .social-link.booth { background: #fc4d50; border-color: #fc4d50; color: #fff; }
+    .social-link.booth::before { display: none; }
+    .social-link.booth:hover { background: #e23a3d; border-color: #e23a3d; color: #fff; }
+
+    .foot { border-top: 1.5px solid var(--fg); padding: 8px 10px; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
+    .foot .stat { color: var(--dim); }
+    .foot .right { margin-left: auto; color: var(--dim); }
+    .cursor { animation: soft 1.4s ease-in-out infinite; }
+    @keyframes soft { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
+
+    @media (max-width: 480px) {
+      .name { font-size: 26px; }
+      .avatar { font-size: 7px; }
+      .body { padding: 20px 15px; }
+      .card { box-shadow: 0 0 0 3px var(--bg0), 5px 5px 0 var(--dim); }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-plus"></div>
+  <div class="bg-slash"></div>
+  <div id="asciiBg" aria-hidden="true"></div>
+  <div class="scanlines"></div>
+
+  <div class="themes" id="themes" aria-label="テーマ切り替え"></div>
+
+  <main class="card" id="card">
+    <div class="bar">
+      <span class="slashes"></span>
+      <span class="id">NO. 02</span>
+      <span class="right">nd_013</span>
+    </div>
+
+    <!-- タブナビ：4つの画面を切り替え -->
+    <nav class="tabs" id="tabs">
+      <span class="brand">◣ NODE_13</span>
+      <span class="tabset">
+        <button type="button" data-tab="work">WORK</button>
+        <button type="button" data-tab="original">ORIGINAL</button>
+        <button type="button" data-tab="order">ORDER</button>
+        <button type="button" data-tab="profile" class="active">PROFILE</button>
+      </span>
+    </nav>
+
+    <div class="screens">
+      <!-- ===== WORK（準備中） ===== -->
+      <section class="screen" data-screen="work">
+        <div class="ph">
+          <div class="ph-tag">// SECTION : WORK</div>
+          <h2 class="ph-title">WORK</h2>
+          <p class="ph-sub">制作実績をここに掲載予定。</p>
+          <div class="ph-grid">
+            <div class="ph-cell">WORK_01</div>
+            <div class="ph-cell">WORK_02</div>
+            <div class="ph-cell">WORK_03</div>
+            <div class="ph-cell">WORK_04</div>
+            <div class="ph-cell">WORK_05</div>
+            <div class="ph-cell">WORK_06</div>
+          </div>
+          <div class="ph-note">&gt; NO ENTRIES YET // COMING SOON</div>
+        </div>
+      </section>
+
+      <!-- ===== ORIGINAL（準備中） ===== -->
+      <section class="screen" data-screen="original">
+        <div class="ph">
+          <div class="ph-tag">// SECTION : ORIGINAL</div>
+          <h2 class="ph-title">ORIGINAL</h2>
+          <p class="ph-sub">オリジナル作品をここに掲載予定。</p>
+          <div class="ph-grid">
+            <div class="ph-cell">ORIG_01</div>
+            <div class="ph-cell">ORIG_02</div>
+            <div class="ph-cell">ORIG_03</div>
+          </div>
+          <div class="ph-note">&gt; NO ENTRIES YET // COMING SOON</div>
+        </div>
+      </section>
+
+      <!-- ===== ORDER（準備中） ===== -->
+      <section class="screen" data-screen="order">
+        <div class="ph">
+          <div class="ph-tag">// SECTION : ORDER</div>
+          <h2 class="ph-title">ORDER</h2>
+          <p class="ph-sub">依頼の流れ・料金をここに掲載予定。</p>
+          <div class="ph-note">&gt; FORM NOT CONNECTED // COMING SOON</div>
+        </div>
+      </section>
+
+      <!-- ===== PROFILE（現在のページ） ===== -->
+      <section class="screen active" data-screen="profile">
+        <div class="marquee">
+          <span>GROW STRONGER EVEN THOUGH ALONE — CONNECTION_SUCCESS — UNLOCK ALL POSSIBILITIES — </span>
+        </div>
+
+        <div class="body">
+          <div class="avatar" id="avatar"></div>
+
+          <div class="codeline">
+            <span class="tag">000-000-002</span>
+            <span class="line"></span>
+            <span>SEC_LOC_25</span>
+          </div>
+
+          <!-- 名前 -->
+          <h1 class="name" data-text="ヲジヨ">ヲジヨ</h1>
+
+          <!-- 肩書き -->
+          <p class="title">3D ARTIST</p>
+
+          <div class="stripes"></div>
+
+          <!-- 自己紹介文（日本語） -->
+          <p class="bio">元ゲーム業界キャラモデラー。<br>VRChat向けアバター等を作っています。<br>SFとケモノとキャラメルポップコーンが好き。</p>
+
+          <!-- 区切り -->
+          <div class="bio-sep">- - - - -</div>
+
+          <!-- 自己紹介文（英語） -->
+          <p class="bio bio-en">Former character modeler in the video game industry.<br>I create avatars and more for VRChat.<br>I love sci-fi, furry, and caramel popcorn.</p>
+
+          <div class="log" id="log"></div>
+
+          <nav class="socials">
+            <!-- X(Twitter): URLを自分のアカウントに変える -->
+            <a class="social-link" href="https://x.com/dk_741" target="_blank" rel="noopener noreferrer">
+              <span>[ X / TWITTER ]</span>
+              <span>→</span>
+            </a>
+            <!-- BOOTH: URLを自分のショップに変える -->
+            <a class="social-link booth" href="https://dk741.booth.pm/" target="_blank" rel="noopener noreferrer">
+              <span>[ BOOTH ]</span>
+              <span>→</span>
+            </a>
+          </nav>
+        </div>
+      </section>
+    </div>
+
+    <div class="foot">
+      <span class="stat">STATUS: ONLINE</span>
+      <span class="right cursor">█</span>
+    </div>
+  </main>
+
+  <script>
+    // ===== テーマ =====
+    // パターン別カラーパレット（イメージ別）
+    const THEMES = [
+      // 1. 黒白 ＋ 差し色オレンジ
+      { name:'MONO / ORANGE', v:{
+        '--fg':'#ededed','--fg2':'#ff7a1a','--dim':'#6a6a6a','--faint':'#2a2a2e',
+        '--bg0':'#08080a','--bg1':'#14141a','--card':'rgba(8,8,10,0.72)' } },
+      // 2. ブラック × 赤オレンジ × シアン（画像1）
+      { name:'BLACK / ORANGE / CYAN', v:{
+        '--fg':'#2fe6ff','--fg2':'#ff4f2b','--dim':'#2f7d8c','--faint':'#0c2a30',
+        '--bg0':'#07080b','--bg1':'#10131c','--card':'rgba(7,8,11,0.74)' } },
+      // 3. パープルブルー × グリーン（画像2 / Temporary Amnesia）
+      { name:'BLUE / GREEN', v:{
+        '--fg':'#4dff90','--fg2':'#ffffff','--dim':'#9fb4ff','--faint':'#4848f2',
+        '--bg0':'#1e1ed2','--bg1':'#2a2aee','--card':'rgba(18,18,150,0.42)' } },
+      // 4. ピンク × ホワイト × ブルー（画像3 / Spring signal）
+      { name:'PINK / WHITE / BLUE', v:{
+        '--fg':'#2733ff','--fg2':'#ff5a9e','--dim':'#7b7fbf','--faint':'#e6c2d2',
+        '--bg0':'#f2c6d7','--bg1':'#f9dbe6','--card':'rgba(255,255,255,0.92)' } },
+    ];
+    const themesEl = document.getElementById('themes');
+    function applyTheme(i){
+      const t = THEMES[i];
+      for (const k in t.v) document.documentElement.style.setProperty(k, t.v[k]);
+      const enc = encodeURIComponent(t.v['--fg']);
+      document.querySelector('.bg-plus').style.backgroundImage =
+        "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cg stroke='"+enc+"' stroke-width='1.4' opacity='0.22'%3E%3Cpath d='M30 18v24M18 30h24'/%3E%3Cpath d='M120 110v20M110 120h20'/%3E%3C/g%3E%3C/svg%3E\")";
+      [...themesEl.children].forEach((c,idx)=>c.classList.toggle('active', idx===i));
+      triggerGlitch();
+    }
+    THEMES.forEach((t,i)=>{
+      const b = document.createElement('button');
+      b.className = 'swatch';
+      b.style.setProperty('--sw',  t.v['--fg']);
+      b.style.setProperty('--sw2', t.v['--fg2']);
+      b.style.setProperty('--swbg',t.v['--bg0']);
+      b.title = t.name; b.onclick = ()=>applyTheme(i);
+      themesEl.appendChild(b);
+    });
+
+    function triggerGlitch(){
+      const c = document.getElementById('card');
+      c.classList.remove('glitching'); void c.offsetWidth; c.classList.add('glitching');
+    }
+
+    // ===== 背景シンボル場 =====
+    (function(){
+      const symbols = ['+','×','/','＼','◇','□','・','○','◎'];
+      const el = document.getElementById('asciiBg');
+      function build(){
+        const cols = Math.ceil(innerWidth/16)+2, rows = Math.ceil(innerHeight/15)+2;
+        let out='';
+        for(let r=0;r<rows;r++){let l='';for(let c=0;c<cols;c++){
+          l += Math.random()<0.04 ? symbols[(Math.random()*symbols.length)|0] : ' ';
+        } out+=l+'\n';}
+        el.textContent = out;
+      }
+      build();
+      let t; addEventListener('resize',()=>{clearTimeout(t);t=setTimeout(build,200);});
+      setInterval(build, 2000);
+    })();
+
+    // ===== ASCIIアバター =====
+    (function(){
+      const chars = ['◎','×','+','□','◇','○',' ',' '];
+      let art='';
+      for(let y=0;y<9;y++){let l='';for(let x=0;x<16;x++){
+        const dx=(x-7.5)/7.5, dy=(y-4)/4, d=dx*dx+dy*dy;
+        if(d<1){ l += d<0.4 ? chars[(Math.random()*5)|0] : (Math.random()<0.6?chars[(Math.random()*5)|0]:' '); }
+        else l+=' ';
+      } art+=l+'\n';}
+      document.getElementById('avatar').textContent = art;
+    })();
+
+    // ===== システムログ自動タイピング =====
+    (function(){
+      const lines = ['RUNNING ALL PROGRAM','RUNNING ALL PROGRAM','CONNECTING MAIN SERVER','CONNECTION TO SERVER COMPLETE','NODE_13 // ENCRYPTION UNLOCKED'];
+      const el = document.getElementById('log'); let i=0;
+      function next(){
+        if(i>=lines.length) return;
+        const row = document.createElement('div'); row.className='row';
+        row.innerHTML = '> '+lines[i]+' <span class="pass">PASS</span>';
+        el.appendChild(row); i++; setTimeout(next, 420);
+      }
+      setTimeout(next, 500);
+    })();
+
+    // ===== 起動＆たまの横ブレ =====
+    // ===== タブ切り替え（Work / Original / Order / Profile） =====
+    (function(){
+      const tabs = document.getElementById('tabs');
+      const screens = document.querySelectorAll('.screen');
+      tabs.addEventListener('click', e=>{
+        const btn = e.target.closest('button[data-tab]');
+        if(!btn) return;
+        const name = btn.dataset.tab;
+        tabs.querySelectorAll('button').forEach(b=>b.classList.toggle('active', b===btn));
+        screens.forEach(s=>s.classList.toggle('active', s.dataset.screen===name));
+        triggerGlitch();   // 切り替え時にバチッとグリッチ
+      });
+    })();
+
+    applyTheme(0);                      // 初期テーマ（MONO）
+    setInterval(triggerGlitch, 60000);  // 横ブレは1分に1回
+  </script>
+</body>
+</html>
